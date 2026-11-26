@@ -1,9 +1,9 @@
 {
-    "N_epochs": 1000,
-    "batch_size": 128,
+    "N_epochs": 100,
+    "batch_size": 32,
     "area_IDs": [1],
     "area_IDs_to_learn_inertia": [1],
-    "data_dirs": "data_dirs_low_high.json",
+    "data_dirs": "data_dirs_uniform_new.json",
     "var_names": "var_names_41920.json",
     "area_measure": "momentum",
     "max_block_size": 5000,

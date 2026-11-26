@@ -12,8 +12,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 from comet_ml import Experiment
 import tensorflow as tf
-from tensorflow import keras
-from tensorflow.keras import layers, losses, models
+import keras
+from keras import layers, losses, models
 
 from dlml.data import load_data_areas
 from dlml.nn import CHECKPOINT_FILENAME, LEARNING_RATE, build_model, train_model, sigint_handler
@@ -38,7 +38,8 @@ def main(progname, args, experiment=None):
     if not os.path.isfile(config_file):
         print_error('{}: {}: no such file.'.format(progname, config_file))
         sys.exit(1)
-    config = json.load(open(config_file, 'r'))
+    with open(config_file, 'r') as fid:
+        config = json.load(fid)
 
     with open('/dev/urandom', 'rb') as fid:
         seed = int.from_bytes(fid.read(4), 'little')
@@ -108,7 +109,9 @@ def main(progname, args, experiment=None):
         if isinstance(value, list):
             return value
         if isinstance(value, str):
-            return json.load(open(os.path.join(base_dir, value), 'r'))[key]
+            with open(os.path.join(base_dir, value), 'r') as fid:
+                D = json.load(fid)
+            return D[key]
         raise ValueError('value must be either a list or a string')
 
     data_dirs = parse_list_or_str(config['data_dirs'], 'data_dirs', os.path.dirname(args.config_file))
@@ -121,7 +124,7 @@ def main(progname, args, experiment=None):
 
     data_files = {}
     for key in 'training', 'test', 'validation':
-        all_files = [sorted(glob.glob(os.path.join(data_folder, '*' + key + '_set.h5'))) for data_folder in data_folders]
+        all_files = [sorted(glob.glob(os.path.join(data_folder, '*' + key + '_set_short.h5'))) for data_folder in data_folders]
         data_files[key] = [item for sublist in all_files for item in sublist]
 
     var_names = parse_list_or_str(config['var_names'], 'var_names', os.path.dirname(args.config_file))
@@ -129,15 +132,18 @@ def main(progname, args, experiment=None):
     use_fft = config['use_fft'] if 'use_fft' in config else False
     if entity_name == 'area':
         generators_areas_map = [config['generators_areas_map'][i-1] for i in config['area_IDs_to_learn_inertia']]
-        t, x, y = load_data_areas(data_files,
-                                  var_names,
-                                  generators_areas_map,
-                                  config['generators_Pnom'],
-                                  config['area_measure'],
-                                  trial_dur=config['trial_duration'] if 'trial_duration' in config else 60.,
-                                  F0=config['F0'] if 'F0' in config else 50.,
-                                  max_block_size=config['max_block_size'] if 'max_block_size' in config else np.inf,
-                                  use_fft=use_fft, verbose=True)
+        t, x, y = load_data_areas(
+            data_files,
+            var_names,
+            generators_areas_map,
+            config['generators_Pnom'],
+            config['area_measure'],
+            trial_dur=config['trial_duration'] if 'trial_duration' in config else 60.,
+            F0=config['F0'] if 'F0' in config else 50.,
+            max_block_size=config['max_block_size'] if 'max_block_size' in config else np.inf,
+            use_fft=use_fft,
+            verbose=False,
+        )
         if use_fft:
             freq = t
             sampling_rate = None
@@ -149,6 +155,7 @@ def main(progname, args, experiment=None):
         # call load_data_generators in deep_utils
 
     N_vars, N_training_traces, N_samples = x['training'].shape
+    _, N_test_traces, _ = x['test'].shape
 
     group = config['group'] if 'group' in config else 1
     if not isinstance(group, int):
@@ -228,18 +235,20 @@ def main(progname, args, experiment=None):
     optimizer_pars['name'] = config['optimizer']['name']
 
     const_var_names = None
-    model, optimizer, loss = build_model(N_samples,
-                                         steps_per_epoch,
-                                         var_names,
-                                         const_var_names,
-                                         config['model_arch'],
-                                         len(config['area_IDs_to_learn_inertia']),
-                                         config['use_multiple_streams'] if 'use_multiple_streams' in config else 0,
-                                         config['normalization'],
-                                         config['loss_function'],
-                                         optimizer_pars,
-                                         lr_schedule,
-                                         sampling_rate)
+    model, optimizer, loss = build_model(
+        N_samples,
+        steps_per_epoch,
+        var_names,
+        const_var_names,
+        config['model_arch'],
+        len(config['area_IDs_to_learn_inertia']),
+        config['use_multiple_streams'] if 'use_multiple_streams' in config else 0,
+        config['normalization'],
+        config['loss_function'],
+        optimizer_pars,
+        lr_schedule,
+        sampling_rate,
+    )
 
     if config['normalization'].lower() == 'layer':
         for i,layer in enumerate(model.layers):
@@ -308,11 +317,11 @@ def main(progname, args, experiment=None):
             line_numbers = []
             for var_name in config['var_names']:
                 if 'bus' in var_name:
-                    tmp = int(re.findall('\d+', var_name)[0])
+                    tmp = int(re.findall('[0-9]+', var_name)[0])
                     if tmp not in bus_numbers:
                         bus_numbers.append(tmp)
                 elif 'line' in var_name:
-                    tmp = list(map(int, re.findall('\d+', var_name)))
+                    tmp = list(map(int, re.findall('[0-9]+', var_name)))
                     if tmp not in line_numbers:
                         line_numbers.append(tmp)
             experiment.add_tag('IEEE39')
@@ -331,12 +340,12 @@ def main(progname, args, experiment=None):
             experiment.add_tag('streams_arch_0')
         experiment.add_tag(str(config['model_arch']['N_dims']) + 'D_pipeline')
         try:
-            D = int(re.findall('D=\d', config['data_dirs'][0])[0].split('=')[1])
+            D = int(re.findall('D=[0-9]+', config['data_dirs'][0])[0].split('=')[1])
             experiment.add_tag(f'D={D:d}')
         except:
             pass
         try:
-            DZA = float(re.findall('DZA=\d+.\d+', config['data_dirs'][0])[0].split('=')[1])
+            DZA = float(re.findall('DZA=[0-9]+.[0-9]+', config['data_dirs'][0])[0].split('=')[1])
             experiment.add_tag(f'DZA={DZA:g}')
         except:
             pass
@@ -371,14 +380,19 @@ def main(progname, args, experiment=None):
     ### train the network
     signal.signal(signal.SIGINT, sigint_handler)
     xconst = None
-    history = train_model(model, x, xconst, y,
-                          N_epochs,
-                          batch_size,
-                          steps_per_epoch,
-                          output_path,
-                          experiment,
-                          cb_pars,
-                          verbose = 1)
+    history = train_model(
+        model,
+        x,
+        xconst,
+        y,
+        N_epochs,
+        batch_size,
+        steps_per_epoch,
+        output_path,
+        experiment,
+        cb_pars,
+        verbose=1,
+    )
 
     checkpoint_path = os.path.join(output_path, 'checkpoints')
     
@@ -405,32 +419,37 @@ def main(progname, args, experiment=None):
 
     ### compute the network prediction on the test set
     if len(model.inputs) == 1:
-        y_prediction = best_model.predict(tf.squeeze(x['test']))
+        y_pred = best_model.predict(tf.squeeze(x['test']))
     else:
-        y_prediction = best_model.predict({var_name: x['test'][i] for i,var_name
-                                                      in enumerate(var_names)})
+        y_pred = best_model.predict(
+            {
+                var_name: x['test'][i] for i, var_name in enumerate(var_names)
+            }
+        )
 
-    if isinstance(y_prediction, list):
-        y_prediction = np.squeeze(np.array(y_prediction).T)
+    if isinstance(y_pred, list):
+        y_pred = np.array(y_pred)
 
-    y_test = np.squeeze(y['test'].numpy())
-    test_results = {'y_test': y_test, 'y_prediction': y_prediction}
+    y_test = y['test'].numpy()
+    test_results = {'y_test': y_test, 'y_prediction': y_pred}
 
     if binary_classification:
         ### compute the accuracy of the CNN prediction
-        _,_,acc_prediction = best_model.evaluate(tf.squeeze(x['test']), y['test'], verbose=0)
+        _, _, acc_pred = best_model.evaluate(tf.squeeze(x['test']), y['test'], verbose=0)
         print(f'Accuracy of CNN prediction on the test set ... {acc_prediction*100:.2f}%')
-        y_prediction = np.round(keras.activations.sigmoid(y_prediction).numpy())
-        test_results['y_prediction'] = y_prediction
-        test_results['acc_prediction'] = acc_prediction
+        y_pred = np.round(keras.activations.sigmoid(y_pred).numpy())
+        test_results['y_prediction'] = y_pred
+        test_results['acc_prediction'] = acc_pred
     else:
         ### compute the mean absolute percentage error on the CNN prediction
-        mape_prediction = losses.mean_absolute_percentage_error(y_test.T, y_prediction.T).numpy()
+        from sklearn.metrics import mean_absolute_percentage_error
+        mape_prediction = mean_absolute_percentage_error(y_test, y_pred, multioutput='raw_values')
         for ntt_ID, mape in zip(entity_IDs, mape_prediction):
             print_msg(f'MAPE on CNN prediction for {entity_name} {ntt_ID} ... {mape:.2f}%')
         test_results['mape_prediction'] = mape_prediction
 
-    best_model.save(output_path)
+    best_model.save(os.path.join(output_path, 'best_model.keras'))
+    #best_model.export(output_path)
     pickle.dump(parameters, open(os.path.join(output_path, 'parameters.pkl'), 'wb'))
     pickle.dump(test_results, open(os.path.join(output_path, 'test_results.pkl'), 'wb'))
     pickle.dump(history.history, open(os.path.join(output_path, 'history.pkl'), 'wb'))
@@ -448,7 +467,7 @@ def main(progname, args, experiment=None):
 
     ### plot a summary figure
     cols = N_entities + 2
-    fig,ax = plt.subplots(1, cols, figsize=(3 * cols, 3))
+    fig, ax = plt.subplots(1, cols, figsize=(3 * cols, 3))
     ### plot the loss as a function of the epoch number
     epochs = np.r_[0 : len(history.history['loss'])] + 1
     ax[0].plot(epochs, history.history['loss'], 'k', lw=1, label='Training')
@@ -467,8 +486,8 @@ def main(progname, args, experiment=None):
     y_min_train = np.min(y['training'], axis=0)
     y_max_test = np.max(y['test'], axis=0)
     y_min_test = np.min(y['test'], axis=0)
-    y_max_pred = np.max(y_prediction, axis=0)
-    y_min_pred = np.min(y_prediction, axis=0)
+    y_max_pred = np.max(y_pred, axis=0)
+    y_min_pred = np.min(y_pred, axis=0)
     y_max = np.max(np.concatenate((y_max_train[np.newaxis,:], y_max_test[np.newaxis,:], y_max_pred[np.newaxis,:]), axis=0), axis=0)
     y_min = np.min(np.concatenate((y_min_train[np.newaxis,:], y_min_test[np.newaxis,:], y_min_pred[np.newaxis,:]), axis=0), axis=0)
     for i in range(N_entities):
@@ -476,14 +495,14 @@ def main(progname, args, experiment=None):
         limits = [y_min[i] - dy, y_max[i] + dy]
         ax[i+2].plot(limits, limits, 'g--')
         ax[i+2].plot(y['test'][i * block_size : (i+1) * block_size, i], \
-                     y_prediction[i * block_size : (i+1) * block_size, i], 'o', \
+                     y_pred[i * block_size : (i+1) * block_size, i], 'o', \
                      color=[1,.7,1], markersize=4, markerfacecolor='w', markeredgewidth=1)
-        for y_target in np.unique(y['test'][i * block_size : (i+1) * block_size, i]):
-            idx, = np.where(np.abs(y['test'][i * block_size : (i+1) * block_size, i] - y_target) < 1e-3)
-            m = np.mean(y_prediction[idx + i * block_size, i])
-            s = np.std(y_prediction[idx + i * block_size, i])
-            ax[i+2].plot(y_target + np.zeros(2), m + s * np.array([-1,1]), 'm-', linewidth=2)
-            ax[i+2].plot(y_target, m, 'ms', markersize=6, markerfacecolor='w', markeredgewidth=2)
+        #for y_target in np.unique(y['test'][i * block_size : (i+1) * block_size, i]):
+        #    idx, = np.where(np.abs(y['test'][i * block_size : (i+1) * block_size, i] - y_target) < 1e-3)
+        #    m = np.mean(y_pred[idx + i * block_size, i])
+        #    s = np.std(y_pred[idx + i * block_size, i])
+        #    ax[i+2].plot(y_target + np.zeros(2), m + s * np.array([-1,1]), 'm-', linewidth=2)
+        #    ax[i+2].plot(y_target, m, 'ms', markersize=6, markerfacecolor='w', markeredgewidth=2)
         ax[i+2].axis([limits[0] - dy, limits[1] + dy, limits[0] - dy, limits[1] + dy])
         ax[i+2].set_xlabel('Expected value')
         ax[i+2].set_title(f'{entity_name.capitalize()} {entity_IDs[i]}')

@@ -20,7 +20,6 @@
         "Grid-SGSC_I-SGSC_I1501________SUBNET__-SGSC_I1501A1______BUS_____.ElmTerm.ur",
         "Grid-NU2CDI-NU2CDI1501________SUBNET__-NU2CDI1501A2______BUS_____.ElmTerm.ur",
         "Grid-CHECDI-CHECDI1501________SUBNET__-CHECDI1501A3______BUS_____.ElmTerm.ur",
-        "Grid-CODCTI-CODCTI0201________SUBNET__-CODCTI0201A1______BUS_____.ElmTerm.ur",
-        "Grid-CODCTI-CODCTI0201________SUBNET__-CODCTI0201GGR1____GEN_____.ElmSym.speed"
+        "Grid-CODCTI-CODCTI0201________SUBNET__-CODCTI0201A1______BUS_____.ElmTerm.ur"
     ]
 }

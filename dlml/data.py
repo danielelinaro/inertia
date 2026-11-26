@@ -5,9 +5,15 @@ from time import time as TIME
 import tables
 import numpy as np
 
-__all__ = ['read_area_values', 'load_one_block', 'load_data_areas',
-           'load_data_generators', 'load_data_slide', 'slide_window',
-           'load_data_files']
+__all__ = [
+    'read_area_values',
+    'load_one_block',
+    'load_data_areas',
+    'load_data_generators',
+    'load_data_slide',
+    'slide_window',
+    'load_data_files',
+]
 
 
 default_H = {
@@ -62,8 +68,17 @@ def read_area_values(filename, generators_areas_map = None, generators_Pnom = No
     return generator_IDs, generator_inertias
 
 
-def load_one_block(filename, var_names, trial_dur=60, max_num_rows=np.inf, dtype=np.float32, add_omega_ref=True,
-                   use_fft=False, verbose=False, **kwargs):
+def load_one_block(
+        filename,
+        var_names,
+        trial_dur=60,
+        max_num_rows=np.inf,
+        dtype=np.float32,
+        add_omega_ref=True,
+        use_fft=False,
+        verbose=False,
+        **kwargs,
+):
     """
     This function loads a single data file containing the results of the simulations for one value of inertia
     """
@@ -78,14 +93,14 @@ def load_one_block(filename, var_names, trial_dur=60, max_num_rows=np.inf, dtype
     fid = tables.open_file(filename, 'r')
     # do not convert time to dtype here because that gives problems when computing n_samples below
     time = fid.root.time.read()
-    if len(fid.root[var_names_h5[0]].shape) > 1:
-        X = [fid.root[var_name].read(stop=np.min([fid.root[var_name].shape[0], max_num_rows])) for var_name in var_names_h5]
+    if fid.root[var_names_h5[0]].ndim > 1:
+        X = [fid.root[var_name].read(stop=min(fid.root[var_name].shape[0], max_num_rows)) for var_name in var_names_h5]
     else:
         X = [fid.root[var_name].read() for var_name in var_names_h5]
     t2 = TIME()
     if 'omega_ref' in fid.root and add_omega_ref:
         if len(fid.root[var_names_h5[0]].shape) > 1:
-            omega_ref = fid.root.omega_ref.read(stop=np.min([fid.root.omega_ref.shape[0], max_num_rows])) - 1
+            omega_ref = fid.root.omega_ref.read(stop=min(fid.root.omega_ref.shape[0], max_num_rows)) - 1
         else:
             omega_ref = fid.root.omega_ref.read() - 1
         for i,var_name in enumerate(var_names_h5):
@@ -99,12 +114,11 @@ def load_one_block(filename, var_names, trial_dur=60, max_num_rows=np.inf, dtype
         sys.stdout.write(f'done in {t2-t1:.2f} sec + {t3-t2:.2f} sec.\n')
     fid.close()
     dt = time[1] - time[0]
-    orig_n_trials, orig_n_samples = X[0].shape
-    n_samples = int(trial_dur / dt)
-    n_trials = orig_n_trials * (orig_n_samples // n_samples)
-    time = time[:n_samples]
-    stop = orig_n_samples % n_samples
-    X = np.array([np.reshape(x[:,:orig_n_samples-stop], [n_trials, n_samples], order='C') for x in X], dtype=dtype)
+    n_samples_per_trial = int(np.ceil(trial_dur / dt)) + 1
+    n_trials = X[0].size // n_samples_per_trial
+    n_samples = n_trials * n_samples_per_trial
+    X = np.array([x.flatten()[:n_samples].reshape(-1, n_samples_per_trial) for x in X], dtype=dtype)
+    time = np.arange(n_samples_per_trial) * dt
 
     from scipy.fft import fft, fftfreq
     from scipy.signal import butter, filtfilt
@@ -136,9 +150,22 @@ def load_one_block(filename, var_names, trial_dur=60, max_num_rows=np.inf, dtype
     return freq.astype(dtype), Xf, inertia, generator_IDs
 
 
-def load_data_areas(data_files, var_names, generators_areas_map, generators_Pnom, area_measure,
-                    trial_dur=60, F0=50.0, max_block_size=np.inf, dtype=np.float32, use_tf=True,
-                    add_omega_ref=True, use_fft=False, verbose=False, **kwargs):
+def load_data_areas(
+        data_files,
+        var_names,
+        generators_areas_map,
+        generators_Pnom,
+        area_measure,
+        trial_dur=60,
+        F0=50.0,
+        max_block_size=np.inf,
+        dtype=np.float32,
+        use_tf=True,
+        add_omega_ref=True,
+        use_fft=False,
+        verbose=False,
+        **kwargs,
+):
     """
     area_measure - whether Y should contain the inertia of the coi or the total energy of the area
     """
@@ -159,11 +186,19 @@ def load_data_areas(data_files, var_names, generators_areas_map, generators_Pnom
         if verbose:
             print(f'Loading data for {key} set...')
         for data_file in iter_fun(data_files[key]):
-            time, x, h, generator_IDs = load_one_block(data_file, var_names, trial_dur,
-                                                       max_block_size, dtype, add_omega_ref,
-                                                       use_fft, verbose, **kwargs)
+            time, x, h, generator_IDs = load_one_block(
+                data_file,
+                var_names,
+                trial_dur,
+                max_block_size,
+                dtype,
+                add_omega_ref,
+                use_fft,
+                verbose,
+                **kwargs,
+            )
             y = np.zeros(n_areas, dtype=dtype)
-            for i,area_generators in enumerate(generators_areas_map):
+            for i, area_generators in enumerate(generators_areas_map):
                 num = 0
                 den = 0
                 for gen_ID in area_generators:
@@ -179,7 +214,7 @@ def load_data_areas(data_files, var_names, generators_areas_map, generators_Pnom
                     y[i] = num * 1e-9         # [GW s]
                 elif area_measure.lower() == 'momentum':
                     y[i] = 2 * num * 1e-9 / F0  # [GW s^2]
-            y = np.tile(y, [x.shape[1], 1])
+            y = np.broadcast_to(y, (x.shape[1], 1))
             try:
                 X[key] = np.concatenate((X[key], x), axis=1)
                 Y[key] = np.concatenate((Y[key], y), axis=0)
@@ -199,7 +234,6 @@ def load_data_areas(data_files, var_names, generators_areas_map, generators_Pnom
 def load_data_generators(folders, generator_IDs, inertia_values, var_names, trial_dur,
                          max_block_size=np.inf, dtype=np.float32, use_tf=True, verbose=False):
     # Note: dtype should be a NumPy type, even if use_tf = True
-
     X = {}
     Y = {}
     if isinstance(inertia_values, dict):

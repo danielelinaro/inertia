@@ -11,10 +11,22 @@ from tensorflow.keras import layers, losses, optimizers, callbacks
 from .utils import print_msg, print_warning
 
 
-__all__ = ['CHECKPOINT_FILENAME', 'LEARNING_RATE', 'LearningRateCallback', 'make_preprocessing_pipeline_1D',
-           'make_preprocessing_pipeline_2D', 'build_model', 'train_model', 'predict',
-           'sigint_handler', 'SpectralPooling', 'DownSampling1D', 'MaxPooling1DWithArgmax',
-           'compute_receptive_field', 'compute_correlations']
+__all__ = [
+    'CHECKPOINT_FILENAME',
+    'LEARNING_RATE',
+    'LearningRateCallback',
+    'make_preprocessing_pipeline_1D',
+    'make_preprocessing_pipeline_2D',
+    'build_model',
+    'train_model',
+    'predict',
+    'sigint_handler',
+    'SpectralPooling',
+    'DownSampling1D',
+    'MaxPooling1DWithArgmax',
+    'compute_receptive_field',
+    'compute_correlations',
+]
 
 CHECKPOINT_FILENAME = 'weights.keras'
 LEARNING_RATE = []
@@ -243,8 +255,20 @@ def make_preprocessing_pipeline_2D(input_layer, N_units, kernel_size, kernel_str
     return L
 
 
-def build_model(N_samples, steps_per_epoch, var_names, const_var_names, model_arch, N_outputs, streams_mode, \
-                normalization_strategy, loss_fun_pars, optimizer_pars, lr_schedule_pars, sampling_rate):
+def build_model(
+        N_samples,
+        steps_per_epoch,
+        var_names,
+        const_var_names,
+        model_arch,
+        N_outputs,
+        streams_mode,
+        normalization_strategy,
+        loss_fun_pars,
+        optimizer_pars,
+        lr_schedule_pars,
+        sampling_rate,
+):
     """
     Builds and compiles the model
     
@@ -468,14 +492,19 @@ def build_model(N_samples, steps_per_epoch, var_names, const_var_names, model_ar
     return model, optimizer, loss
 
 
-def train_model(model, x, xconst, y,
-                N_epochs,
-                batch_size,
-                steps_per_epoch,
-                output_dir,
-                experiment = None,
-                callbacks_pars = None,
-                verbose = 1):
+def train_model(
+        model,
+        x,
+        xconst,
+        y,
+        N_epochs,
+        batch_size,
+        steps_per_epoch,
+        output_dir,
+        experiment = None,
+        callbacks_pars = None,
+        verbose = 1,
+):
 
     checkpoint_dir = output_dir + '/checkpoints'
     os.makedirs(checkpoint_dir)
@@ -531,14 +560,16 @@ def train_model(model, x, xconst, y,
                 x_training[name] = x['training'][i]
                 x_validation[name] = x['validation'][i]
 
-    return model.fit(x_training,
-                     y['training'],
-                     epochs = N_epochs,
-                     batch_size = batch_size,
-                     steps_per_epoch = steps_per_epoch,
-                     validation_data = (x_validation, y['validation']),
-                     verbose = verbose,
-                     callbacks = cbs)
+    return model.fit(
+        x_training,
+        y['training'],
+        epochs = N_epochs,
+        batch_size = batch_size,
+        steps_per_epoch = steps_per_epoch,
+        validation_data = (x_validation, y['validation']),
+        verbose = verbose,
+        callbacks = cbs,
+    )
 
 
 def predict(model, data_sliding, window_step, rolling_length=50):
